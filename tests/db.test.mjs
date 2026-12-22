@@ -81,3 +81,15 @@ scenario('deleting a plot keeps its money records', async () => {
 scenario('visitors cannot change the farm key', async () => {
   await fails(() => db.query('select at_change_key($1,$2)', [KEY_A, 'new-'.padEnd(48, 'n')]), /permission denied/)
 })
+
+scenario('loaded records can be saved back exactly after a delete', async () => {
+  const id = randomUUID(), crop = randomUUID(), planting = randomUUID()
+  const before = await apply(KEY_A, [plot(id),
+    { op: 'save', table: 'crops', row: { id: crop, name: 'C', products: ['nut', 'mace'], units: ['kg'] } },
+    { op: 'save', table: 'plantings', row: { id: planting, plot_id: id, crop_id: crop, plants: 5, cycle: 2 } },
+    { op: 'save', table: 'harvests', row: { id: randomUUID(), planting_id: planting, on_date: '2026-01-01', product: 'nut', qty: 1.25, unit: 'kg', cycle: 2 } }])
+  await apply(KEY_A, [{ op: 'delete', table: 'plots', id }])
+  const after = await apply(KEY_A, ['crops', 'plots', 'plantings', 'harvests'].flatMap((table) => before[table].map((row) => ({ op: 'save', table, row }))))
+  const strip = (d) => JSON.parse(JSON.stringify(d, (k, v) => (k === 'created_at' ? undefined : v)))
+  assert.deepEqual(strip(after), strip(before))
+})

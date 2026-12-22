@@ -3,7 +3,8 @@ import { Check, ChevronLeft, ChevronRight, Package, PawPrint, Plus, Settings as 
 import type { SheetSpec } from './forms'
 import type { Key } from './i18n'
 import { addInterval, careDue, completeTask, daysBetween, harvestTotals, inPeriod, profitByCrop, shiftPeriod, stockLeft, today, totals } from './logic'
-import type { AnimalLog, RepeatUnit, Supply, Task } from './types'
+import { batches, readBackup, restoreOps, type Backup } from './restore'
+import type { AnimalLog, Op, RepeatUnit, Supply, Task } from './types'
 import { useStore } from './store'
 import { ConfirmButton, Dot, Empty, Segments, Sheet, Top, cropColor } from './ui'
 
@@ -326,6 +327,48 @@ export function SupplyDetail({ open, id }: P & { id: string }) {
   )
 }
 
+function Restore({ disabled }: { disabled: boolean }) {
+  const { t, num, date, latest, apply, toast } = useStore()
+  const [plan, setPlan] = useState<{ from: string; ops: Op[] } | null>(null)
+  const [done, setDone] = useState<number | null>(null)
+  async function choose(file: File) {
+    setPlan(null)
+    let backup: Backup
+    try { backup = readBackup(await file.text()) } catch { return toast(t('restoreBadFile'), true) }
+    try {
+      const ops = restoreOps(backup, await latest())
+      if (ops.length) setPlan({ from: backup.saved_on, ops })
+      else toast(t('restoreSame'))
+    } catch { toast(t('errOffline'), true) }
+  }
+  async function run(ops: Op[]) {
+    setDone(0)
+    try {
+      let n = 0
+      for (const b of batches(ops)) { await apply(b, true); setDone((n += b.length)) }
+      toast(t('restoreDone'))
+    } catch { toast(t('restoreFailed'), true) }
+    setPlan(null)
+    setDone(null)
+  }
+  if (!plan) return (
+    <label className={`btn-line w-full cursor-pointer has-focus-visible:outline-3 has-focus-visible:outline-[#1b7bd0] ${disabled ? 'pointer-events-none opacity-50' : ''}`}>
+      <input type="file" accept=".json,application/json" className="sr-only" disabled={disabled} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void choose(f) }} />{t('chooseBackup')}
+    </label>
+  )
+  return (
+    <div className="space-y-3 border-t border-line pt-4">
+      <p className="flex justify-between gap-3"><span>{t('restoreFrom')}</span><span className="num shrink-0">{date(plan.from)}</span></p>
+      <p className="flex justify-between gap-3"><span>{t('restoreCount')}</span><span className="num shrink-0">{num(plan.ops.length)}</span></p>
+      <p>{t('restoreBody')}</p>
+      <div className="grid grid-cols-2 gap-3">
+        <button className="btn-line" disabled={done !== null} onClick={() => setPlan(null)}>{t('cancel')}</button>
+        <button className="btn-main" disabled={done !== null} onClick={() => void run(plan.ops)}>{done === null ? t('restoreNow') : `${t('restoring')} ${num(done)}/${num(plan.ops.length)}`}</button>
+      </div>
+    </div>
+  )
+}
+
 export function Settings({ open }: P) {
   const s = useStore()
   const { t, farm, me, setMe, toast, cropName, label } = s
@@ -356,7 +399,7 @@ export function Settings({ open }: P) {
         <button className="btn-main mt-4 w-full" disabled={busy || !farmName.trim()}>{t('save')}</button>
       </form>
       <div className="head"><h2>{t('backup')}</h2></div>
-      <div className="space-y-3 border-y border-line bg-white px-4 py-4"><p>{t('backupBody')}</p><button className="btn-main w-full" disabled={busy} onClick={() => void act(backup, 'backupDone', 'backupFailed')}>{t('downloadBackup')}</button></div>
+      <div className="space-y-3 border-y border-line bg-white px-4 py-4"><p>{t('backupBody')}</p><button className="btn-main w-full" disabled={busy} onClick={() => void act(backup, 'backupDone', 'backupFailed')}>{t('downloadBackup')}</button><Restore disabled={busy} /></div>
       <div className="head"><h2>{t('cropTypes')}</h2><button className="btn-line" onClick={() => open({ type: 'crop' })}><Plus aria-hidden size={20} />{t('add')}</button></div>
       <ul className="list">{farm.crops.map((c) => <li key={c.id}><button className="row" onClick={() => open({ type: 'crop', row: c })}><Dot crop={c} /><span className="flex-1 font-semibold">{cropName(c)}</span><span className="sub">{c.units.map(label).join(', ')}</span></button></li>)}</ul>
     </>

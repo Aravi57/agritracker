@@ -40,7 +40,8 @@ export type Status = 'loading' | 'ready' | 'error'
 type Store = T & {
   status: Status; farm: Farm; me: string
   setLang: (l: Lang) => void; setMe: (n: string) => void
-  reload: () => Promise<void>; apply: (ops: Op[]) => Promise<void>
+  reload: () => Promise<void>; /** `exact` keeps rows as they are, for restoring a backup; otherwise new rows get this phone's name. */
+  apply: (ops: Op[], exact?: boolean) => Promise<void>
   renameFarm: (name: string) => Promise<void>; latest: () => Promise<Farm>
   cropName: (c: Crop | undefined | null) => string
   toast: (msg: string, bad?: boolean, undo?: () => void) => void
@@ -98,9 +99,9 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       setLang: (l) => { ls.set('lang', l); setLangState(l) },
       setMe: (n) => { ls.set('me', n); setMeState(n) },
       cropName: (c) => (c ? (lang === 'ta' && c.name_ta) || c.name : ''),
-      apply: async (ops) => {
+      apply: async (ops, exact) => {
         const n = ++seq.current
-        const signed = ops.map((o) => (o.op === 'save' ? { ...o, row: { ...o.row, by_name: o.row.by_name ?? me } } : o))
+        const signed = ops.map((o) => (o.op === 'save' && !exact ? { ...o, row: { ...o.row, by_name: o.row.by_name ?? me } } : o))
         receive(n, await rpc<Farm>('at_apply', { p_key: FARM_KEY, p_ops: signed }))
       },
       latest: () => rpc<Farm>('at_load', { p_key: FARM_KEY }),
