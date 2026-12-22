@@ -124,3 +124,57 @@ scenario('photos: checked, private to the farm, removed with their record', asyn
   assert.equal((await load(KEY_A)).photos.length, 1)
   assert.equal((await apply(KEY_A, [{ op: 'delete', table: 'plots', id: p }])).photos.length, 0)
 })
+
+const deleted = async (key) => (await db.query('select at_deleted($1) d', [key])).rows[0].d
+const undelete = async (key, batch) => (await db.query('select at_undelete($1,$2) d', [key, batch])).rows[0].d
+const save = (table, row) => ({ op: 'save', table, row })
+const del = (table, id, by) => ({ op: 'delete', table, id, by })
+const JPEG = Buffer.concat([Buffer.from('ffd8ff', 'hex'), Buffer.alloc(200, 7)]).toString('base64')
+
+scenario('a deleted plot comes back with its crops, harvests, photos and links', async () => {
+  const [p, c, pl, m, ph] = Array.from({ length: 5 }, () => randomUUID())
+  await apply(KEY_A, [plot(p), save('crops', { id: c, name: 'C', products: ['nut'], units: ['kg'] }), save('plantings', { id: pl, plot_id: p, crop_id: c, cycle: 1 }),
+    save('harvests', { id: randomUUID(), planting_id: pl, on_date: '2026-01-01', qty: 2.5, unit: 'kg', cycle: 1 }),
+    save('money', { id: m, kind: 'expense', amount: 50, on_date: '2026-01-01', category: 'other', plot_id: p, crop_id: c })])
+  const before = (await db.query('select at_add_photo($1,$2,$3,$4,$5,$6) d', [KEY_A, ph, 'plot', p, 'Me', JPEG])).rows[0].d
+  const gone = await apply(KEY_A, [del('plots', p, 'Appa')])
+  assert.deepEqual([gone.plots.length, gone.plantings.length, gone.harvests.length, gone.photos.length, gone.money[0].plot_id], [0, 0, 0, 0, null])
+  const [t, ...rest] = await deleted(KEY_A)
+  assert.deepEqual([rest.length, t.table, t.row.name, t.with_it, t.deleted_by, 'farm_id' in t.row], [0, 'plots', 'P', 3, 'Appa', false])
+  assert.deepEqual(await deleted(KEY_B), [])
+  await undelete(KEY_B, t.batch)
+  assert.equal((await load(KEY_A)).plots.length, 0)
+  assert.deepEqual(await undelete(KEY_A, t.batch), before)
+  assert.equal((await db.query('select at_photo($1,$2) d', [KEY_A, ph])).rows[0].d, JPEG)
+  assert.deepEqual(await deleted(KEY_A), [])
+})
+
+scenario('undelete explains what blocks it and drops links to things since deleted', async () => {
+  const [p, c, pl, h, m, w] = Array.from({ length: 6 }, () => randomUUID())
+  await apply(KEY_A, [plot(p), save('crops', { id: c, name: 'C', products: [], units: ['kg'] }), save('plantings', { id: pl, plot_id: p, crop_id: c, cycle: 1 }),
+    save('harvests', { id: h, planting_id: pl, on_date: '2026-01-01', qty: 1, unit: 'kg', cycle: 1 }),
+    save('money', { id: m, kind: 'expense', amount: 5, on_date: '2026-01-01', category: 'other', plot_id: p }), save('workers', { id: w, name: 'W', daily_wage: 5 })])
+  await apply(KEY_A, [del('harvests', h)]); await apply(KEY_A, [del('money', m)]); await apply(KEY_A, [del('plots', p)])
+  const list = await deleted(KEY_A)
+  const of = (t) => list.find((x) => x.table === t).batch
+  await fails(() => undelete(KEY_A, of('harvests')), /needs_parent/)
+  assert.equal((await undelete(KEY_A, of('money'))).money[0].plot_id, null)
+  await undelete(KEY_A, of('plots'))
+  assert.equal((await undelete(KEY_A, of('harvests'))).harvests.length, 1)
+  const day = () => save('work', { id: randomUUID(), worker_id: w, on_date: '2026-01-01', days: 1, wage: 5 })
+  const first = day()
+  await apply(KEY_A, [first]); await apply(KEY_A, [del('work', first.row.id)]); await apply(KEY_A, [day()])
+  await fails(async () => undelete(KEY_A, (await deleted(KEY_A))[0].batch), /already_replaced/)
+})
+
+scenario('deleted records expire after 30 days; removing a farm still works', async () => {
+  const p = randomUUID(), q = randomUUID()
+  await apply(KEY_A, [plot(p), plot(q)]); await apply(KEY_A, [del('plots', p)])
+  await fails(() => db.query('select * from at_trash'), /permission denied/)
+  await db.query('reset role')
+  await db.query("update at_trash set deleted_at = now() - interval '31 days' where farm_id = (select id from at_farms where name = 'Test A' and key_hash = $1)", [hash(KEY_A)])
+  assert.deepEqual(await deleted(KEY_A), [])
+  await apply(KEY_A, [del('plots', q)])
+  assert.equal((await db.query('select count(*)::int n from at_trash t join at_farms f on f.id = t.farm_id where f.key_hash = $1', [hash(KEY_A)])).rows[0].n, 1)
+  await db.query('delete from at_farms where key_hash = $1', [hash(KEY_A)])
+})

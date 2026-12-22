@@ -30,8 +30,10 @@ npm run farm -- reset  "Farm name"   # new key; then update .env and .github/wor
 `supabase/migrations/001_agritracker.sql`, applied with `node scripts/migrate.mjs <file>`.
 Every table starts with `at_` because the Supabase project is shared.
 
-Photos are JPEGs in `at_photos` (at most 400 per farm, about 300 KB each) and are not part of the backup file.
+Photos are JPEGs in `at_photos` (at most 400 per farm, 500 with deleted ones, about 300 KB each) and are not part of the backup file.
 Weather comes from [Open-Meteo](https://open-meteo.com/) (free for non-commercial use); the place is kept only in the browser.
+
+Deletes made on the site go to `at_trash` for 30 days (More, Recently deleted). Edits are not kept.
 
 ## Test
 

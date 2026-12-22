@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translator, type Lang, type T } from './i18n'
-import type { Crop, Farm, Op, PhotoOwner } from './types'
+import type { Crop, Deleted, Farm, Op, PhotoOwner } from './types'
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -43,6 +43,7 @@ type Store = T & {
   reload: () => Promise<void>; /** `exact` keeps rows as they are, for restoring a backup; otherwise new rows get this phone's name. */
   apply: (ops: Op[], exact?: boolean) => Promise<void>
   renameFarm: (name: string) => Promise<void>; latest: () => Promise<Farm>
+  deletedList: () => Promise<Deleted[]>; undelete: (batch: string) => Promise<void>
   addPhoto: (owner: PhotoOwner, ownerId: string, id: string, data: string) => Promise<void>
   photo: (id: string) => Promise<string | null>; deletePhoto: (id: string) => Promise<void>
   cropName: (c: Crop | undefined | null) => string
@@ -65,7 +66,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const toast = useCallback((text: string, bad = false, undo?: () => void) => {
     clearTimeout(timer.current)
     setMessage({ text, bad, undo })
-    timer.current = setTimeout(() => setMessage(null), bad || undo ? 6000 : 2200)
+    timer.current = setTimeout(() => setMessage(null), bad || undo ? 6000 : Math.max(2200, text.length * 80))
   }, [])
 
   // A slow older answer must never replace a newer one.
@@ -103,8 +104,13 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       cropName: (c) => (c ? (lang === 'ta' && c.name_ta) || c.name : ''),
       apply: async (ops, exact) => {
         const n = ++seq.current
-        const signed = ops.map((o) => (o.op === 'save' && !exact ? { ...o, row: { ...o.row, by_name: o.row.by_name ?? me } } : o))
+        const signed = ops.map((o) => (o.op === 'save' && !exact ? { ...o, row: { ...o.row, by_name: o.row.by_name ?? me } } : o.op === 'delete' ? { ...o, by: me } : o))
         receive(n, await rpc<Farm>('at_apply', { p_key: FARM_KEY, p_ops: signed }))
+      },
+      deletedList: () => rpc<Deleted[]>('at_deleted', { p_key: FARM_KEY }),
+      undelete: async (batch) => {
+        const n = ++seq.current
+        receive(n, await rpc<Farm>('at_undelete', { p_key: FARM_KEY, p_batch: batch }))
       },
       addPhoto: async (owner, ownerId, id, data) => {
         const n = ++seq.current

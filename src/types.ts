@@ -34,3 +34,5 @@ export type Farm = { farm: { name: string }; photos: Photo[] } & { [K in keyof T
 export type Op =
   | { [K in keyof Tables]: { op: 'save'; table: K; row: Tables[K] } }[keyof Tables]
   | { op: 'delete'; table: keyof Tables; id: string }
+/** One delete, with a count of the records that went with it. */
+export type Deleted = { batch: string; table: keyof Tables | 'photos'; row: Record<string, unknown>; with_it: number; deleted_by: string | null; deleted_at: string }

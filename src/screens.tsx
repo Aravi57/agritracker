@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Camera, Check, ChevronLeft, ChevronRight, HardHat, Package, PawPrint, Plus, Settings as Cog } from 'lucide-react'
+import { Camera, Check, ChevronLeft, ChevronRight, HardHat, Package, Trash2, PawPrint, Plus, Settings as Cog } from 'lucide-react'
 import type { SheetSpec } from './forms'
 import type { Key } from './i18n'
 import { addInterval, careDue, completeTask, daysBetween, harvestTotals, inPeriod, profitByCrop, shiftPeriod, stockLeft, toCollect, today, totals, unpaid, wagesOwed } from './logic'
@@ -296,7 +296,7 @@ export function Tasks({ open }: P) {
 
 export function More() {
   const { t } = useStore()
-  const links: [string, Key, typeof Cog][] = [['labour', 'labour', HardHat], ['animals', 'animals', PawPrint], ['supplies', 'supplies', Package], ['settings', 'settings', Cog]]
+  const links: [string, Key, typeof Cog][] = [['labour', 'labour', HardHat], ['animals', 'animals', PawPrint], ['supplies', 'supplies', Package], ['deleted', 'recentlyDeleted', Trash2], ['settings', 'settings', Cog]]
   return (
     <>
       <Top title={t('more')} />
