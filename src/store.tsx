@@ -41,7 +41,7 @@ type Store = T & {
   status: Status; farm: Farm; me: string
   setLang: (l: Lang) => void; setMe: (n: string) => void
   reload: () => Promise<void>; apply: (ops: Op[]) => Promise<void>
-  renameFarm: (name: string) => Promise<void>
+  renameFarm: (name: string) => Promise<void>; latest: () => Promise<Farm>
   cropName: (c: Crop | undefined | null) => string
   toast: (msg: string, bad?: boolean, undo?: () => void) => void
   message: { text: string; bad: boolean; undo?: () => void } | null
@@ -103,6 +103,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const signed = ops.map((o) => (o.op === 'save' ? { ...o, row: { ...o.row, by_name: o.row.by_name ?? me } } : o))
         receive(n, await rpc<Farm>('at_apply', { p_key: FARM_KEY, p_ops: signed }))
       },
+      latest: () => rpc<Farm>('at_load', { p_key: FARM_KEY }),
       renameFarm: async (name) => { await rpc('at_rename_farm', { p_key: FARM_KEY, p_name: name }); await reload() },
     }
   }, [lang, me, farm, status, message, toast, reload, receive])

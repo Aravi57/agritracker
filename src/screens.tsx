@@ -332,9 +332,20 @@ export function Settings({ open }: P) {
   const [name, setName] = useState(me)
   const [farmName, setFarmName] = useState(farm.farm.name)
   const [busy, setBusy] = useState(false)
-  async function act(fn: () => Promise<unknown>, ok: Key) {
+  async function act(fn: () => Promise<unknown>, ok: Key, failed: Key = 'errOffline') {
     setBusy(true)
-    try { await fn(); toast(t(ok)) } catch { toast(t('errOffline'), true) } finally { setBusy(false) }
+    try { await fn(); toast(t(ok)) } catch { toast(t(failed), true) } finally { setBusy(false) }
+  }
+  async function backup() {
+    const data = JSON.stringify({ app: 'agritracker', version: 1, saved_on: today(), ...(await s.latest()) }, null, 2)
+    const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `agritracker-backup-${today()}.json`
+    document.body.append(a)
+    a.click()
+    a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 60000)
   }
   return (
     <>
@@ -344,6 +355,8 @@ export function Settings({ open }: P) {
         <label htmlFor="farm" className="mt-4 mb-1 block font-semibold">{t('farmName')}</label><input id="farm" className="field" maxLength={80} value={farmName} onChange={(e) => setFarmName(e.target.value)} />
         <button className="btn-main mt-4 w-full" disabled={busy || !farmName.trim()}>{t('save')}</button>
       </form>
+      <div className="head"><h2>{t('backup')}</h2></div>
+      <div className="space-y-3 border-y border-line bg-white px-4 py-4"><p>{t('backupBody')}</p><button className="btn-main w-full" disabled={busy} onClick={() => void act(backup, 'backupDone', 'backupFailed')}>{t('downloadBackup')}</button></div>
       <div className="head"><h2>{t('cropTypes')}</h2><button className="btn-line" onClick={() => open({ type: 'crop' })}><Plus aria-hidden size={20} />{t('add')}</button></div>
       <ul className="list">{farm.crops.map((c) => <li key={c.id}><button className="row" onClick={() => open({ type: 'crop', row: c })}><Dot crop={c} /><span className="flex-1 font-semibold">{cropName(c)}</span><span className="sub">{c.units.map(label).join(', ')}</span></button></li>)}</ul>
     </>

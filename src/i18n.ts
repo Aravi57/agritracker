@@ -14,6 +14,8 @@ const dict = {
   errLoad: ['Could not open the farm. Check your signal.', 'பண்ணையைத் திறக்க முடியவில்லை. சிக்னலைப் பார்க்கவும்.'],
   required: ['Fill this in', 'இதை நிரப்பவும்'], tooSmall: ['Must be more than 0', '0-ஐ விட அதிகமாக இருக்க வேண்டும்'], tooMuch: ['Only this much is left:', 'மீதம் இருப்பது:'],
   yourName: ['Your name', 'உங்கள் பெயர்'], farmName: ['Farm name', 'பண்ணை பெயர்'],
+  backup: ['Backup', 'காப்புப் பிரதி'], backupBody: ['Saves all your farm records in one file on this device. Do this every month and keep the file safe.', 'உங்கள் பண்ணைப் பதிவுகள் அனைத்தையும் ஒரே கோப்பாக இந்தச் சாதனத்தில் சேமிக்கும். மாதம் ஒருமுறை செய்து, கோப்பைப் பாதுகாப்பாக வைக்கவும்.'],
+  downloadBackup: ['Download backup', 'காப்புப் பிரதியைப் பதிவிறக்கு'], backupDone: ['Backup file created', 'காப்புக் கோப்பு உருவாக்கப்பட்டது'], backupFailed: ['Backup failed. Check your signal and try again.', 'காப்புப் பிரதி எடுக்க முடியவில்லை. சிக்னலைப் பார்த்து மீண்டும் முயலவும்.'],
   dueNow: ['Do now', 'இப்போது செய்ய வேண்டியவை'], nothingDue: ['Nothing is due today.', 'இன்று செய்ய வேண்டிய வேலை இல்லை.'], comingUp: ['Next 7 days', 'அடுத்த 7 நாட்கள்'],
   runningLow: ['Running low', 'குறைந்து வருகிறது'], left: ['left', 'மீதம்'], thisMonth: ['This month', 'இந்த மாதம்'], record: ['Record', 'பதிவு செய்'], whatRecord: ['What do you want to record?', 'எதைப் பதிவு செய்ய வேண்டும்?'],
   expense: ['Expense', 'செலவு'], income: ['Income', 'வரவு'], profit: ['Profit', 'லாபம்'], loss: ['Loss', 'நஷ்டம்'], sale: ['Sale', 'விற்பனை'], harvest: ['Harvest', 'அறுவடை'], task: ['Task', 'வேலை'],
