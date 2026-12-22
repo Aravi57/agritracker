@@ -1,0 +1,87 @@
+// Runs against the real database inside transactions that are always rolled back.
+import test, { after, before } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import pg from 'pg'
+
+const ca = process.env.SUPABASE_CA_CERT ?? readFileSync(join(homedir(), '.supabase', 'prod-ca-2021.crt'), 'utf8')
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: { ca } })
+before(() => db.connect())
+after(() => db.end())
+
+const KEY_A = 'test-a-'.padEnd(48, 'a'), KEY_B = 'test-b-'.padEnd(48, 'b')
+const hash = (k) => createHash('sha256').update(k).digest('hex')
+const apply = async (key, ops) => (await db.query('select at_apply($1,$2) d', [key, JSON.stringify(ops)])).rows[0].d
+const load = async (key) => (await db.query('select at_load($1) d', [key])).rows[0].d
+const plot = (id, name = 'P') => ({ op: 'save', table: 'plots', row: { id, name, area: 10, area_unit: 'cent' } })
+
+async function fails(fn, pattern) {
+  await db.query('savepoint s')
+  await assert.rejects(fn, pattern)
+  await db.query('rollback to s')
+}
+const scenario = (name, fn) => test(name, async () => {
+  await db.query('begin')
+  try {
+    await db.query('insert into at_farms (name, key_hash) values ($1,$2),($3,$4)', ['Test A', hash(KEY_A), 'Test B', hash(KEY_B)])
+    await db.query('set local role anon')
+    await fn()
+  } finally { await db.query('rollback') }
+})
+
+scenario('visitors cannot reach tables or use a wrong key', async () => {
+  const { rows } = await db.query(`select relname from pg_class where relname like 'at\\_%' and relkind = 'r'
+    and (not relrowsecurity or has_table_privilege('anon', oid, 'select,insert,update,delete')
+      or has_table_privilege('authenticated', oid, 'select,insert,update,delete'))`)
+  assert.deepEqual(rows, [])
+  await fails(() => db.query('select * from at_money'), /permission denied/)
+  await fails(() => load('wrong'), /bad_key/)
+  await fails(() => load(null), /bad_key/)
+  await fails(() => db.query('select at_farm_id($1)', [KEY_A]), /permission denied/)
+})
+
+scenario('save, edit and delete', async () => {
+  const id = randomUUID()
+  await apply(KEY_A, [plot(id)])
+  let d = await apply(KEY_A, [plot(id, 'Renamed')])
+  assert.equal(d.plots.length, 1)
+  assert.equal(d.plots[0].name, 'Renamed')
+  assert.equal('farm_id' in d.plots[0], false)
+  d = await apply(KEY_A, [{ op: 'delete', table: 'plots', id }])
+  assert.equal(d.plots.length, 0)
+})
+
+scenario('one farm cannot see, change or link to another', async () => {
+  const id = randomUUID()
+  await apply(KEY_A, [plot(id)])
+  assert.equal((await load(KEY_B)).plots.length, 0)
+  await fails(() => apply(KEY_B, [plot(id, 'Stolen')]), /not_found/)
+  await apply(KEY_B, [{ op: 'delete', table: 'plots', id }])
+  assert.equal((await load(KEY_A)).plots[0].name, 'P')
+  await fails(() => apply(KEY_B, [{ op: 'save', table: 'tasks', row: { id: randomUUID(), title: 'x', due_on: '2026-01-01', plot_id: id } }]), /foreign key/)
+})
+
+scenario('a failed step undoes the whole batch; other tables are refused', async () => {
+  await fails(() => apply(KEY_A, [plot(randomUUID()), { op: 'save', table: 'money', row: { id: randomUUID(), kind: 'expense', amount: -5, on_date: '2026-01-01', category: 'other' } }]), /check constraint/)
+  assert.equal((await load(KEY_A)).plots.length, 0)
+  await fails(() => apply(KEY_A, [{ op: 'delete', table: 'farms', id: randomUUID() }]), /bad_table/)
+})
+
+scenario('deleting a plot keeps its money records', async () => {
+  const id = randomUUID()
+  await apply(KEY_A, [plot(id), { op: 'save', table: 'money', row: { id: randomUUID(), kind: 'expense', amount: 50, on_date: '2026-01-01', category: 'other', plot_id: id } }])
+  const d = await apply(KEY_A, [{ op: 'delete', table: 'plots', id }])
+  assert.equal(d.money.length, 1)
+  assert.equal(d.money[0].plot_id, null)
+})
+
+scenario('replacing the link locks out the old one', async () => {
+  const next = 'new-'.padEnd(48, 'n')
+  await fails(() => db.query('select at_change_key($1,$2)', [KEY_A, 'short']), /weak_key/)
+  await db.query('select at_change_key($1,$2)', [KEY_A, next])
+  await fails(() => load(KEY_A), /bad_key/)
+  assert.equal((await load(next)).farm.name, 'Test A')
+})

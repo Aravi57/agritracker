@@ -1,0 +1,38 @@
+# Tests and builds every push to main, then publishes to https://aravi57.github.io/agritracker/
+name: Test and deploy
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env:
+          # Public by design: this key can only call the at_* functions, which check the farm link
+          VITE_SUPABASE_URL: https://kuwuqcctqcldbwblbnfs.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_fmU9yJOvlbguA4M2Z7_4MQ_oRtAux0E
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+      - id: deployment
+        uses: actions/deploy-pages@v5
