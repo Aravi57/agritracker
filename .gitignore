@@ -3,3 +3,4 @@ dist
 .env
 family-link*.txt
 .claude
+farm-key*.txt

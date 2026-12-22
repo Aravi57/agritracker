@@ -336,13 +336,6 @@ export function Settings({ open }: P) {
     setBusy(true)
     try { await fn(); toast(t(ok)) } catch { toast(t('errOffline'), true) } finally { setBusy(false) }
   }
-  async function share() {
-    const url = s.link()
-    if (navigator.share) {
-      try { return await navigator.share({ title: 'AgriTracker', url }) } catch (e) { if ((e as Error).name === 'AbortError') return }
-    }
-    await act(() => navigator.clipboard.writeText(url), 'linkCopied')
-  }
   return (
     <>
       <Top title={t('settings')} back="#/more" />
@@ -351,8 +344,6 @@ export function Settings({ open }: P) {
         <label htmlFor="farm" className="mt-4 mb-1 block font-semibold">{t('farmName')}</label><input id="farm" className="field" maxLength={80} value={farmName} onChange={(e) => setFarmName(e.target.value)} />
         <button className="btn-main mt-4 w-full" disabled={busy || !farmName.trim()}>{t('save')}</button>
       </form>
-      <div className="head"><h2>{t('familyLink')}</h2></div>
-      <div className="space-y-3 border-y border-line bg-white px-4 py-4"><p>{t('linkBody')}</p><button className="btn-main w-full" disabled={busy} onClick={() => void share()}>{t('shareLink')}</button><ConfirmButton disabled={busy} label={t('replaceLink')} confirm={t('replaceConfirm')} onConfirm={() => void act(s.replaceLink, 'linkReplaced')} /></div>
       <div className="head"><h2>{t('cropTypes')}</h2><button className="btn-line" onClick={() => open({ type: 'crop' })}><Plus aria-hidden size={20} />{t('add')}</button></div>
       <ul className="list">{farm.crops.map((c) => <li key={c.id}><button className="row" onClick={() => open({ type: 'crop', row: c })}><Dot crop={c} /><span className="flex-1 font-semibold">{cropName(c)}</span><span className="sub">{c.units.map(label).join(', ')}</span></button></li>)}</ul>
     </>

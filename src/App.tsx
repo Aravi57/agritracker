@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState } from 'react'
 import { CalendarCheck, Ellipsis, IndianRupee, Sprout, SunMedium } from 'lucide-react'
 import type { Key } from './i18n'
 import { SheetHost, type SheetSpec } from './forms'
@@ -19,7 +19,6 @@ export function App() {
     return () => window.removeEventListener('hashchange', go)
   }, [])
 
-  if (status === 'locked' || status === 'badkey') return <Lock />
   if (status === 'loading') return <div className="shell grid place-items-center"><p role="status" className="text-soft">{t('loading')}</p></div>
   if (status === 'error') return (
     <div className="shell grid place-content-center gap-4 px-6 text-center"><p>{t('errLoad')}</p><button className="btn-main" onClick={() => void s.reload()}>{t('retry')}</button></div>
@@ -53,36 +52,5 @@ export function App() {
         )}
       </div>
     </div>
-  )
-}
-
-function LangPick() {
-  const { lang, setLang } = useStore()
-  return (
-    <div className="flex gap-2">
-      {([['ta', 'தமிழ்'], ['en', 'English']] as const).map(([l, name]) => (
-        <button key={l} type="button" lang={l} aria-pressed={lang === l} className={lang === l ? 'btn-main flex-1' : 'btn-line flex-1'} onClick={() => setLang(l)}>{name}</button>
-      ))}
-    </div>
-  )
-}
-
-function Lock() {
-  const { t, status, unlock } = useStore()
-  const [link, setLink] = useState('')
-  const [bad, setBad] = useState(false)
-  const submit = (e: FormEvent) => { e.preventDefault(); setBad(!unlock(link)) }
-  return (
-    <main className="shell space-y-5 px-5 pt-14">
-      <LangPick />
-      <h1 className="text-3xl font-bold">{t('lockTitle')}</h1>
-      <p>{t('lockBody')}</p>
-      <form onSubmit={submit} className="space-y-3">
-        <label htmlFor="link" className="block font-semibold">{t('lockPaste')}</label>
-        <input id="link" className="field" value={link} onChange={(e) => setLink(e.target.value)} autoComplete="off" autoCapitalize="none" autoCorrect="off" />
-        {(bad || status === 'badkey') && <p role="alert" className="font-semibold text-mace">{t('lockBad')}</p>}
-        <button className="btn-main w-full" disabled={!link.trim()}>{t('open')}</button>
-      </form>
-    </main>
   )
 }

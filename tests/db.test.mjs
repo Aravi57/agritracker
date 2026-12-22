@@ -78,10 +78,6 @@ scenario('deleting a plot keeps its money records', async () => {
   assert.equal(d.money[0].plot_id, null)
 })
 
-scenario('replacing the link locks out the old one', async () => {
-  const next = 'new-'.padEnd(48, 'n')
-  await fails(() => db.query('select at_change_key($1,$2)', [KEY_A, 'short']), /weak_key/)
-  await db.query('select at_change_key($1,$2)', [KEY_A, next])
-  await fails(() => load(KEY_A), /bad_key/)
-  assert.equal((await load(next)).farm.name, 'Test A')
+scenario('visitors cannot change the farm key', async () => {
+  await fails(() => db.query('select at_change_key($1,$2)', [KEY_A, 'new-'.padEnd(48, 'n')]), /permission denied/)
 })

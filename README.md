@@ -1,8 +1,8 @@
 # AgriTracker
 
-Live at https://aravi57.github.io/agritracker/ (needs the farm's private link).
+Live at https://aravi57.github.io/agritracker/.
 
-Private farm records in English and Tamil: plots and crops, money, tasks, animals and supplies.
+Farm records in English and Tamil: plots and crops, money, tasks, animals and supplies.
 A mobile-only website (React, TypeScript, Vite, Tailwind) on Supabase Postgres.
 
 ## Run
@@ -13,16 +13,16 @@ npm run dev      # http://localhost:5180
 npm run build    # output in dist/
 ```
 
-Copy `.env.example` to `.env`. Both values are public; the publishable key can only call the four `at_*` functions.
+Copy `.env.example` to `.env`. All values end up in the public site.
 
 ## Access
 
-There is no login. A farm opens with a private link (`/#k=...`); anyone who has it can see and change that farm.
-The database keeps only a hash of the key. Scripts need `DATABASE_URL`:
+There is no login or link. The site opens one farm using `VITE_FARM_KEY`, which is part of the public site,
+so **anyone who finds the site can see and change that farm's records**. The key cannot reach other farms or tables.
 
 ```bash
-npm run farm -- create "Farm name"   # writes family-link.txt (ignored by git)
-npm run farm -- reset  "Farm name"   # new link if every phone has lost it
+npm run farm -- create "Farm name"   # writes a key to farm-key.txt; needs DATABASE_URL
+npm run farm -- reset  "Farm name"   # new key; then update .env and .github/workflows/deploy.yml
 ```
 
 ## Database

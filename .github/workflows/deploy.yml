@@ -28,9 +28,10 @@ jobs:
       - run: npm test
       - run: npm run build
         env:
-          # Public by design: this key can only call the at_* functions, which check the farm link
+          # All public by design. The farm key opens this one farm for anyone who visits the site.
           VITE_SUPABASE_URL: https://kuwuqcctqcldbwblbnfs.supabase.co
           VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_fmU9yJOvlbguA4M2Z7_4MQ_oRtAux0E
+          VITE_FARM_KEY: D0oodHkkZC9GJO5u7NF0xCQMUBvTLpt46EM4gJKdTsg
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist
