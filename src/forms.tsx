@@ -1,6 +1,8 @@
+import { useState } from 'react'
 import type { Key, T } from './i18n'
-import { stockLeft, today } from './logic'
-import type { Animal, AnimalLog, Crop, Harvest, Money, Op, Planting, Plot, Supply, Task, RepeatUnit } from './types'
+import { stockLeft, today, unpaid } from './logic'
+import { PhotoInput, PhotoStrip, src } from './photos'
+import type { Animal, AnimalLog, Crop, Harvest, Money, Op, Planting, Plot, Supply, Task, RepeatUnit, Work, Worker } from './types'
 import { useStore } from './store'
 import { Form, type Field, type Values } from './ui'
 
@@ -9,7 +11,10 @@ export type SheetSpec =
   | { type: 'planting'; plotId: string; row?: Planting }
   | { type: 'harvest'; plantingId?: string; row?: Harvest }
   | { type: 'crop'; row?: Crop }
-  | { type: 'money'; kind: 'expense' | 'income'; row?: Money }
+  | { type: 'money'; kind: 'expense' | 'income'; row?: Money; preset?: Values }
+  | { type: 'receive'; row: Money }
+  | { type: 'worker'; row?: Worker }
+  | { type: 'work'; row: Work }
   | { type: 'task'; row?: Task; preset?: { title: string; n: number; unit: RepeatUnit } }
   | { type: 'animal'; row?: Animal }
   | { type: 'animalLog'; animalId?: string; row?: AnimalLog }
@@ -32,7 +37,11 @@ export function SheetHost({ spec, onClose }: { spec: SheetSpec; onClose: () => v
   const s = useStore()
   const { t, label, farm, cropName, num } = s
   const row = 'row' in spec ? spec.row : undefined
-  const id = row?.id ?? crypto.randomUUID()
+  // Fixed for the life of the form, so pressing Save again after a lost reply cannot create a second record.
+  const [newId] = useState(() => crypto.randomUUID())
+  const [otherId] = useState(() => crypto.randomUUID())
+  const [photo, setPhoto] = useState<{ id: string; data: string } | null>(null)
+  const id = row?.id ?? newId
   const by_name = row?.by_name ?? null
   const notes: Field = { name: 'notes', label: t('notes'), type: 'textarea' }
   const date: Field = { name: 'on_date', label: t('date'), type: 'date', required: true }
@@ -94,19 +103,48 @@ export function SheetHost({ spec, onClose }: { spec: SheetSpec; onClose: () => v
       const kind = spec.kind
       const cats = kind === 'expense' ? COSTS : SALES
       return <Form {...base} title={title(kind === 'expense' ? 'expense' : 'sale')}
-        initial={{ amount: str(r?.amount), category: r?.category ?? cats[0], crop_id: str(r?.crop_id), plot_id: str(r?.plot_id), product: str(r?.product), qty: str(r?.qty), unit: str(r?.unit), on_date: r?.on_date ?? today(), party: str(r?.party), notes: str(r?.notes) }}
+        initial={{ amount: str(r?.amount), category: r?.category ?? cats[0], crop_id: str(r?.crop_id), plot_id: str(r?.plot_id), product: str(r?.product), qty: str(r?.qty), unit: str(r?.unit), on_date: r?.on_date ?? today(), party: str(r?.party), worker_id: str(r?.worker_id), paid: r?.received != null ? 'no' : 'yes', received: str(r?.received ?? 0), pay_due: str(r?.pay_due), notes: str(r?.notes), ...spec.preset }}
+        extra={<div className="space-y-3"><PhotoStrip owner="money" id={id} />{photo && <img src={src(photo.data)} alt={t('photo')} className="max-h-48 rounded-lg" />}<PhotoInput label={t(photo ? 'changePhoto' : 'addBill')} onPick={(data) => setPhoto({ id: crypto.randomUUID(), data })} /></div>}
+        after={async () => { if (photo) await s.addPhoto('money', id, photo.id, photo.data) }}
         fields={(v) => {
           const sale = v.category === 'crop_sale'
           return [
             { name: 'category', label: t('category'), type: 'select', required: true, options: cats.map((c) => [c, label(`c_${c}`)]) },
+            ...(v.category === 'labour' && farm.workers.length ? [{ name: 'worker_id', label: t('worker'), type: 'select', options: farm.workers.map((w) => [w.id, w.name]) } as Field] : []),
             { name: 'crop_id', label: t('crop'), type: 'select', required: sale, options: crops },
             ...(sale ? productFields(farm.crops.find((c) => c.id === (v.crop_id || crops[0]?.[0])), false) : []),
             { name: 'amount', label: t('amount'), type: 'number', required: true }, date,
+            ...(kind === 'income' ? [{ name: 'paid', label: t('payment'), type: 'choice', required: true, options: [['yes', t('paidFull')], ['no', t('notPaid')]] } as Field] : []),
+            ...(kind === 'income' && v.paid === 'no' ? [{ name: 'received', label: t('receivedSoFar'), type: 'number', zeroOk: true, required: true, max: Number(v.amount) || undefined }, { name: 'pay_due', label: t('payDue'), type: 'date' }] as Field[] : []),
             ...(plots.length ? [{ name: 'plot_id', label: t('plot'), type: 'select', options: plots } as Field] : []),
-            { name: 'party', label: t('party') }, notes]
+            { name: 'party', label: t(kind === 'income' ? 'buyer' : 'party'), required: kind === 'income' && v.paid === 'no' }, notes]
         }}
-        ops={(v) => [save('money', { id, by_name, kind, amount: Number(v.amount), on_date: v.on_date, category: v.category, crop_id: orNull(v.crop_id), plot_id: orNull(v.plot_id), product: orNull(v.product), qty: numOr(v.qty), unit: v.qty ? orNull(v.unit) : null, party: orNull(v.party), notes: orNull(v.notes) })]}
+        ops={(v) => [save('money', { id, by_name, kind, amount: Number(v.amount), on_date: v.on_date, category: v.category, crop_id: orNull(v.crop_id), plot_id: orNull(v.plot_id), product: orNull(v.product), qty: numOr(v.qty), unit: v.qty ? orNull(v.unit) : null, party: orNull(v.party), worker_id: orNull(v.worker_id), received: v.paid === 'no' && Number(v.received) < Number(v.amount) ? Number(v.received) : null, pay_due: v.paid === 'no' ? orNull(v.pay_due) : null, notes: orNull(v.notes) })]}
         remove={removal('money')} />
+    }
+    case 'receive': {
+      const r = spec.row
+      const due = unpaid(r)
+      return <Form {...base} title={t('receivePayment')} initial={{ now: String(due) }}
+        fields={() => [{ name: 'now', label: t('amountNow'), type: 'number', required: true, max: due, hint: `${r.party ?? ''} ${s.rupees(due)}`.trim() }]}
+        ops={(v) => {
+          const got = Math.round(((r.received ?? 0) + Number(v.now)) * 100) / 100
+          return [save('money', { ...r, received: got < r.amount ? got : null, pay_due: got < r.amount ? r.pay_due : null })]
+        }} />
+    }
+    case 'worker': {
+      const r = spec.row
+      return <Form {...base} title={title('worker')} initial={{ name: str(r?.name), daily_wage: str(r?.daily_wage), notes: str(r?.notes) }}
+        fields={() => [{ name: 'name', label: t('workerName'), required: true }, { name: 'daily_wage', label: t('dailyWage'), type: 'number', required: true, hint: r ? t('wageHint') : undefined }, notes]}
+        ops={(v) => [save('workers', { id, by_name, name: v.name, daily_wage: Number(v.daily_wage), notes: orNull(v.notes) })]}
+        remove={removal('workers', t('workerDeleteWarn'))} />
+    }
+    case 'work': {
+      const r = spec.row
+      return <Form {...base} title={`${t('workDay')}, ${s.date(r.on_date)}`} initial={{ days: String(r.days), wage: String(r.wage), notes: str(r.notes) }}
+        fields={() => [{ name: 'days', label: t('daysWorked'), type: 'choice', required: true, options: [['0.5', '½'], ['1', '1'], ['1.5', '1½']] }, { name: 'wage', label: t('dailyWage'), type: 'number', required: true }, notes]}
+        ops={(v) => [save('work', { id, by_name, worker_id: r.worker_id, on_date: r.on_date, days: Number(v.days), wage: Number(v.wage), notes: orNull(v.notes) })]}
+        remove={removal('work')} />
     }
     case 'task': {
       const r = spec.row
@@ -160,7 +198,7 @@ export function SheetHost({ spec, onClose }: { spec: SheetSpec; onClose: () => v
           { name: 'low_at', label: t('lowAt'), type: 'number', zeroOk: true }, notes]}
         ops={(v) => [
           save('supplies', { id, by_name, name: v.name, unit: v.unit, low_at: numOr(v.low_at), notes: orNull(v.notes) }),
-          ...(Number(v.opening) > 0 ? [save('supply_moves', { id: crypto.randomUUID(), supply_id: id, delta: Number(v.opening), on_date: today(), notes: null })] : [])]}
+          ...(Number(v.opening) > 0 ? [save('supply_moves', { id: otherId, supply_id: id, delta: Number(v.opening), on_date: today(), notes: null })] : [])]}
         remove={removal('supplies', t('animalDeleteWarn'))} />
     }
     case 'move': {
@@ -179,7 +217,7 @@ export function SheetHost({ spec, onClose }: { spec: SheetSpec; onClose: () => v
         }}
         ops={(v) => [
           save('supply_moves', { id, supply_id: v.supply_id, delta: use ? -Number(v.qty) : Number(v.qty), on_date: v.on_date, notes: orNull(v.notes) }),
-          ...(Number(v.cost) > 0 ? [save('money', { id: crypto.randomUUID(), kind: 'expense', amount: Number(v.cost), on_date: v.on_date, category: v.category, crop_id: null, plot_id: null, product: null, qty: Number(v.qty), unit: find(v.supply_id)?.unit ?? null, party: null, notes: find(v.supply_id)?.name ?? null })] : [])]} />
+          ...(Number(v.cost) > 0 ? [save('money', { id: otherId, kind: 'expense', amount: Number(v.cost), on_date: v.on_date, category: v.category, crop_id: null, plot_id: null, product: null, qty: Number(v.qty), unit: find(v.supply_id)?.unit ?? null, party: null, worker_id: null, received: null, pay_due: null, notes: find(v.supply_id)?.name ?? null })] : [])]} />
     }
   }
 }

@@ -93,3 +93,34 @@ scenario('loaded records can be saved back exactly after a delete', async () => 
   const strip = (d) => JSON.parse(JSON.stringify(d, (k, v) => (k === 'created_at' ? undefined : v)))
   assert.deepEqual(strip(after), strip(before))
 })
+
+scenario('labour: one record per day; deleting a worker keeps the money paid', async () => {
+  const w = randomUUID(), pay = randomUUID()
+  const work = () => ({ op: 'save', table: 'work', row: { id: randomUUID(), worker_id: w, on_date: '2026-01-01', days: 0.5, wage: 700 } })
+  await apply(KEY_A, [{ op: 'save', table: 'workers', row: { id: w, name: 'W', daily_wage: 700 } }, work(),
+    { op: 'save', table: 'money', row: { id: pay, kind: 'expense', amount: 300, on_date: '2026-01-01', category: 'labour', worker_id: w } }])
+  await fails(() => apply(KEY_A, [work()]), /duplicate key/)
+  await fails(() => apply(KEY_A, [{ op: 'save', table: 'money', row: { id: randomUUID(), kind: 'income', amount: 10, received: 11, on_date: '2026-01-01', category: 'other' } }]), /received_ok/)
+  const d = await apply(KEY_A, [{ op: 'delete', table: 'workers', id: w }])
+  assert.deepEqual([d.work.length, d.money[0].id, d.money[0].worker_id], [0, pay, null])
+})
+
+scenario('photos: checked, private to the farm, removed with their record', async () => {
+  const p = randomUUID(), id = randomUUID()
+  const jpeg = Buffer.concat([Buffer.from('ffd8ff', 'hex'), Buffer.alloc(200, 7)]).toString('base64')
+  const add = (key, data, owner = 'plot', pid = id, oid = p) => db.query('select at_add_photo($1,$2,$3,$4,$5,$6) d', [key, pid, owner, oid, 'Me', data])
+  const get = async (key) => (await db.query('select at_photo($1,$2) d', [key, id])).rows[0].d
+  await apply(KEY_A, [plot(p)])
+  await fails(() => add(KEY_A, Buffer.alloc(200, 1).toString('base64')), /not_a_jpeg/)
+  await fails(() => add(KEY_A, 'A'.repeat(400004)), /photo_too_big/)
+  await fails(() => add(KEY_A, jpeg, 'farm'), /bad_owner/)
+  await fails(() => add(KEY_B, jpeg), /foreign key/)
+  await add(KEY_A, jpeg)
+  const again = (await add(KEY_A, jpeg)).rows[0].d
+  assert.deepEqual([again.photos.length, again.photos[0].plot_id, 'data' in again.photos[0]], [1, p, false])
+  assert.equal(await get(KEY_A), jpeg)
+  assert.equal(await get(KEY_B), null)
+  await db.query('select at_delete_photo($1,$2)', [KEY_B, id])
+  assert.equal((await load(KEY_A)).photos.length, 1)
+  assert.equal((await apply(KEY_A, [{ op: 'delete', table: 'plots', id: p }])).photos.length, 0)
+})

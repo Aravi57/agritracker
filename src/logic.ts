@@ -1,4 +1,4 @@
-import type { AnimalLog, Harvest, Money, RepeatUnit, SupplyMove, Task } from './types'
+import type { AnimalLog, Farm, Harvest, Money, RepeatUnit, SupplyMove, Task } from './types'
 
 const pad = (n: number) => String(n).padStart(2, '0')
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -34,6 +34,16 @@ export function completeTask(task: Task, now: string, by: string | null): Task {
 }
 
 const sum = (xs: number[]) => Math.round(xs.reduce((a, b) => a + b, 0) * 100) / 100
+
+/** Wages earned minus wages paid. Below zero is an advance. */
+export const wagesOwed = (farm: Pick<Farm, 'work' | 'money'>, workerId: string) =>
+  sum([...farm.work.filter((w) => w.worker_id === workerId).map((w) => w.days * w.wage), ...farm.money.filter((m) => m.worker_id === workerId).map((m) => -m.amount)])
+
+export const unpaid = (m: Money) => (m.kind === 'income' && m.received != null ? sum([m.amount, -m.received]) : 0)
+
+/** Sales still to be paid, the earliest expected date first. */
+export const toCollect = (money: Money[]) =>
+  money.filter((m) => unpaid(m) > 0).sort((a, b) => (a.pay_due ?? '9999').localeCompare(b.pay_due ?? '9999') || a.on_date.localeCompare(b.on_date))
 
 /** `period` is a date prefix: "2026" or "2026-12". */
 export const inPeriod = <T extends { on_date: string }>(rows: T[], period: string) =>

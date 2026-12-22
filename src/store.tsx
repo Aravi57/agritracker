@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { translator, type Lang, type T } from './i18n'
-import type { Crop, Farm, Op } from './types'
+import type { Crop, Farm, Op, PhotoOwner } from './types'
 
 const URL_ = import.meta.env.VITE_SUPABASE_URL
 const KEY = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -9,14 +9,14 @@ const FARM_KEY = import.meta.env.VITE_FARM_KEY
 
 export class ApiError extends Error {}
 
-async function rpc<R>(fn: string, body: object): Promise<R> {
+async function rpc<R>(fn: string, body: object, wait = 20000): Promise<R> {
   let res: Response
   try {
     res = await fetch(`${URL_}/rest/v1/rpc/${fn}`, {
       method: 'POST',
       headers: { apikey: KEY, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20000),
+      signal: AbortSignal.timeout(wait),
     })
   } catch {
     throw new ApiError('offline')
@@ -43,6 +43,8 @@ type Store = T & {
   reload: () => Promise<void>; /** `exact` keeps rows as they are, for restoring a backup; otherwise new rows get this phone's name. */
   apply: (ops: Op[], exact?: boolean) => Promise<void>
   renameFarm: (name: string) => Promise<void>; latest: () => Promise<Farm>
+  addPhoto: (owner: PhotoOwner, ownerId: string, id: string, data: string) => Promise<void>
+  photo: (id: string) => Promise<string | null>; deletePhoto: (id: string) => Promise<void>
   cropName: (c: Crop | undefined | null) => string
   toast: (msg: string, bad?: boolean, undo?: () => void) => void
   message: { text: string; bad: boolean; undo?: () => void } | null
@@ -103,6 +105,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         const n = ++seq.current
         const signed = ops.map((o) => (o.op === 'save' && !exact ? { ...o, row: { ...o.row, by_name: o.row.by_name ?? me } } : o))
         receive(n, await rpc<Farm>('at_apply', { p_key: FARM_KEY, p_ops: signed }))
+      },
+      addPhoto: async (owner, ownerId, id, data) => {
+        const n = ++seq.current
+        receive(n, await rpc<Farm>('at_add_photo', { p_key: FARM_KEY, p_id: id, p_owner: owner, p_owner_id: ownerId, p_by: me, p_data: data }, 60000))
+      },
+      photo: (id) => rpc<string | null>('at_photo', { p_key: FARM_KEY, p_id: id }, 60000),
+      deletePhoto: async (id) => {
+        const n = ++seq.current
+        receive(n, await rpc<Farm>('at_delete_photo', { p_key: FARM_KEY, p_id: id }))
       },
       latest: () => rpc<Farm>('at_load', { p_key: FARM_KEY }),
       renameFarm: async (name) => { await rpc('at_rename_farm', { p_key: FARM_KEY, p_name: name }); await reload() },

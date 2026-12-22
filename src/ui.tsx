@@ -26,11 +26,12 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   useEffect(() => {
     const d = ref.current!
     if (!d.open) d.showModal()
+    const before = document.body.style.overflow
     document.body.style.overflow = 'hidden'
-    return () => { document.body.style.overflow = '' }
+    return () => { document.body.style.overflow = before }
   }, [])
   return (
-    <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose() }}
+    <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); onClose() }}
       className="mx-auto mt-auto mb-0 max-h-[92dvh] w-full max-w-[480px] flex-col rounded-t-2xl bg-white p-0 text-ink open:flex">
       <h2 id={id} tabIndex={-1} autoFocus className="shrink-0 border-b border-line px-4 py-4 text-xl font-bold outline-none">{title}</h2>
       {children}
@@ -48,9 +49,10 @@ export function ConfirmButton({ label, confirm, onConfirm, className = 'btn-bad 
   )
 }
 
-export function Form({ title, initial, fields, ops, remove, onClose }: {
+export function Form({ title, initial, fields, ops, remove, extra, after, onClose }: {
   title: string; initial: Values; fields: (v: Values) => Field[]; ops: (v: Values) => Op[]
-  remove?: { ops: Op[]; warn?: string }; onClose: () => void
+  remove?: { ops: Op[]; warn?: string }
+  extra?: ReactNode; after?: () => Promise<void>; onClose: () => void
 }) {
   const { t, num, apply, toast } = useStore()
   const [raw, setRaw] = useState(initial)
@@ -61,17 +63,23 @@ export function Form({ title, initial, fields, ops, remove, onClose }: {
   const v = settle(fields(raw), raw)
   const shown = fields(v)
 
-  async function send(list: Op[], done: string) {
+  async function send(list: Op[], done: string, then?: () => Promise<void>) {
     setBusy(true)
     setFailed('')
     try {
       await apply(list)
-      toast(done)
-      onClose()
     } catch (e) {
       setFailed(t((e as Error).message === 'offline' ? 'errOffline' : 'errSave'))
-      setBusy(false)
+      return setBusy(false)
     }
+    try {
+      await then?.()
+    } catch (e) {
+      setFailed(t((e as Error).message === 'photo_limit' ? 'photoLimit' : 'photoRetry'))
+      return setBusy(false)
+    }
+    toast(done)
+    onClose()
   }
 
   function submit() {
@@ -90,7 +98,7 @@ export function Form({ title, initial, fields, ops, remove, onClose }: {
     if (first) return document.getElementById(`${uid}-${first}`)?.focus()
     const clean: Values = {}
     for (const f of shown) clean[f.name] = (v[f.name] ?? '').trim()
-    void send(ops(clean), t('saved'))
+    void send(ops(clean), t('saved'), after)
   }
 
   return (
@@ -132,6 +140,7 @@ export function Form({ title, initial, fields, ops, remove, onClose }: {
               </div>
             )
           })}
+          {extra}
           {remove && (
             <div className="border-t border-line pt-4">
               {remove.warn && <p className="sub mb-2">{remove.warn}</p>}

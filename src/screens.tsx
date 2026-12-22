@@ -1,8 +1,10 @@
 import { useState } from 'react'
-import { Check, ChevronLeft, ChevronRight, Package, PawPrint, Plus, Settings as Cog } from 'lucide-react'
+import { Camera, Check, ChevronLeft, ChevronRight, HardHat, Package, PawPrint, Plus, Settings as Cog } from 'lucide-react'
 import type { SheetSpec } from './forms'
 import type { Key } from './i18n'
-import { addInterval, careDue, completeTask, daysBetween, harvestTotals, inPeriod, profitByCrop, shiftPeriod, stockLeft, today, totals } from './logic'
+import { addInterval, careDue, completeTask, daysBetween, harvestTotals, inPeriod, profitByCrop, shiftPeriod, stockLeft, toCollect, today, totals, unpaid, wagesOwed } from './logic'
+import { PhotoSection } from './photos'
+import { Weather } from './weather'
 import { batches, readBackup, restoreOps, type Backup } from './restore'
 import type { AnimalLog, Op, RepeatUnit, Supply, Task } from './types'
 import { useStore } from './store'
@@ -98,18 +100,55 @@ export function Today({ open }: P) {
       </>}
       <div className="head"><h2>{t('thisMonth')}</h2></div>
       <a href="#/money" className="block border-y border-line bg-white px-4 py-4"><Summary {...m} rupees={rupees} /></a>
+      <Pending />
       {soonT.length + soonC.length > 0 && <>
         <div className="head"><h2>{t('comingUp')}</h2></div>
         <ul className="list">{soonT.map((x) => <TaskRow key={x.id} task={x} open={open} />)}{soonC.map((x) => <CareRow key={x.id} log={x} open={open} />)}</ul>
       </>}
+      <Weather />
       {picking && (
         <Sheet title={t('whatRecord')} onClose={() => setPicking(false)}>
           <ul className="overflow-y-auto">{kinds.map(([key, spec, ok, why]) => (
             <li key={key} className="border-b border-line"><button className="row disabled:opacity-60" disabled={!ok} onClick={pick(spec)}><span className="flex-1"><span className="block text-lg font-semibold">{t(key)}</span>{!ok && why && <span className="sub block">{t(why)}</span>}</span><ChevronRight aria-hidden /></button></li>
-          ))}</ul>
+          ))}<li className="border-b border-line"><a className="row" href="#/labour"><span className="flex-1 text-lg font-semibold">{t('labour')}</span><ChevronRight aria-hidden /></a></li></ul>
           <div className="px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))]"><button className="btn-line w-full" onClick={() => setPicking(false)}>{t('cancel')}</button></div>
         </Sheet>
       )}
+    </>
+  )
+}
+
+function Pending() {
+  const { t, farm, rupees } = useStore()
+  const collect = toCollect(farm.money)
+  const wages = farm.workers.reduce((n, w) => n + Math.max(0, wagesOwed(farm, w.id)), 0)
+  if (!collect.length && !wages) return null
+  const late = collect.some((m) => m.pay_due && m.pay_due <= today())
+  return (
+    <>
+      <div className="head"><h2>{t('pending')}</h2></div>
+      <ul className="list">
+        {collect.length > 0 && <li><a className="row" href="#/collect"><span className="flex-1 font-semibold">{t('toCollect')}</span><span className={`num ${late ? 'text-mace' : ''}`}>{rupees(collect.reduce((n, m) => n + unpaid(m), 0))}</span><ChevronRight aria-hidden /></a></li>}
+        {wages > 0 && <li><a className="row" href="#/labour"><span className="flex-1 font-semibold">{t('wagesToPay')}</span><span className="num">{rupees(wages)}</span><ChevronRight aria-hidden /></a></li>}
+      </ul>
+    </>
+  )
+}
+
+export function Collect({ open }: P) {
+  const { t, farm, rupees, date, cropName, label } = useStore()
+  const rows = toCollect(farm.money)
+  return (
+    <>
+      <Top title={t('toCollect')} back="#/money" sub={rows.length ? rupees(rows.reduce((n, m) => n + unpaid(m), 0)) : undefined} />
+      <div className="pt-4">{rows.length === 0 ? <Empty>{t('nothingToCollect')}</Empty> : <ul className="list">{rows.map((m) => (
+        <li key={m.id} className="px-4 py-4">
+          <div className="flex items-baseline justify-between gap-3"><span className="text-lg font-bold">{m.party}</span><span className="num text-lg">{rupees(unpaid(m))}</span></div>
+          <p className="sub">{join(cropName(farm.crops.find((c) => c.id === m.crop_id)) || label(`c_${m.category}`), `${t('soldOn')} ${date(m.on_date)}`, m.received! > 0 && `${rupees(m.received!)} / ${rupees(m.amount)}`)}</p>
+          <p className={`text-[15px] font-semibold ${m.pay_due && m.pay_due < today() ? 'text-mace' : 'text-soft'}`}>{m.pay_due ? `${t('payDue')} ${date(m.pay_due)}` : t('noDate')}</p>
+          <div className="mt-3 grid grid-cols-2 gap-3"><button className="btn-line" onClick={() => open({ type: 'money', kind: 'income', row: m })}>{t('edit')}</button><button className="btn-main" onClick={() => open({ type: 'receive', row: m })}>{t('receivePayment')}</button></div>
+        </li>
+      ))}</ul>}</div>
     </>
   )
 }
@@ -177,6 +216,7 @@ export function PlotDetail({ open, id }: P & { id: string }) {
           </section>
         )
       })}</div>
+      <PhotoSection owner="plot" id={id} />
     </>
   )
 }
@@ -204,12 +244,15 @@ export function MoneyScreen({ open }: P) {
           <button className="btn-main" onClick={() => open({ type: 'money', kind: 'income' })}><Plus aria-hidden size={20} />{t('sale')}</button>
         </div>
       </div>
+      {toCollect(farm.money).length > 0 && <a className="row border-b border-line bg-white" href="#/collect"><span className="flex-1 font-semibold">{t('toCollect')}</span><span className="num">{rupees(toCollect(farm.money).reduce((n, m) => n + unpaid(m), 0))}</span><ChevronRight aria-hidden /></a>}
       <div className="px-4 py-4"><Segments label={t('money')} value={view} options={[['entries', t('entries')], ['crop', t('byCrop')]]} onChange={setView} /></div>
       {rows.length === 0 ? <Empty>{t('noMoney')}</Empty> : view === 'entries' ? (
         <ul className="list">{rows.map((m) => (
           <li key={m.id}><button className="row" onClick={() => open({ type: 'money', kind: m.kind, row: m })}>
             <span className="min-w-0 flex-1"><span className="block font-semibold">{m.category === 'crop_sale' ? cropName(crop(m.crop_id)) || label('c_crop_sale') : label(`c_${m.category}`)}</span>
-              <span className="sub block">{join(date(m.on_date), m.category !== 'crop_sale' && cropName(crop(m.crop_id)), label(m.product), m.qty !== null && `${num(m.qty)} ${label(m.unit)}`, m.party, m.notes, m.by_name)}</span></span>
+              <span className="sub block">{join(date(m.on_date), m.category !== 'crop_sale' && cropName(crop(m.crop_id)), label(m.product), m.qty !== null && `${num(m.qty)} ${label(m.unit)}`, m.party, farm.workers.find((w) => w.id === m.worker_id)?.name, m.notes, m.by_name)}</span>
+              {unpaid(m) > 0 && <span className="block text-[15px] font-semibold text-mace">{t('toCollect')}: {rupees(unpaid(m))}</span>}</span>
+            {farm.photos.some((p) => p.money_id === m.id) && <Camera aria-label={t('photo')} size={20} className="shrink-0 text-soft" />}
             <span className={`num shrink-0 ${m.kind === 'income' ? 'text-leaf' : 'text-mace'}`}>{m.kind === 'income' ? '+' : '−'}{rupees(m.amount)}</span>
           </button></li>
         ))}</ul>
@@ -253,7 +296,7 @@ export function Tasks({ open }: P) {
 
 export function More() {
   const { t } = useStore()
-  const links: [string, Key, typeof Cog][] = [['animals', 'animals', PawPrint], ['supplies', 'supplies', Package], ['settings', 'settings', Cog]]
+  const links: [string, Key, typeof Cog][] = [['labour', 'labour', HardHat], ['animals', 'animals', PawPrint], ['supplies', 'supplies', Package], ['settings', 'settings', Cog]]
   return (
     <>
       <Top title={t('more')} />
@@ -289,6 +332,7 @@ export function AnimalDetail({ open, id }: P & { id: string }) {
       <div className="head"><h2>{t('records')}</h2><button className="btn-main" onClick={() => open({ type: 'animalLog', animalId: id })}><Plus aria-hidden size={20} />{t('add')}</button></div>
       {got('milk') + got('eggs') > 0 && <p className="px-4 pb-3">{t('thisMonth')}: <span className="num">{join(got('milk') > 0 && `${num(got('milk'))} ${t('litres')} ${t('milk')}`, got('eggs') > 0 && `${num(got('eggs'))} ${t('eggs')}`)}</span></p>}
       {logs.length === 0 ? <Empty>{t('noRecords')}</Empty> : <ul className="list">{logs.map((l) => <li key={l.id}><button className="row" onClick={() => open({ type: 'animalLog', row: l })}><span className="flex-1"><span className="block font-semibold">{l.title || label(l.kind)}</span><span className="sub block">{join(date(l.on_date), l.title && label(l.kind), l.next_due && `${t('nextDue')} ${date(l.next_due)}`, l.by_name, l.notes)}</span></span>{l.qty !== null && <span className="num shrink-0">{num(l.qty)}{l.kind === 'milk' && ` ${t('litres')}`}</span>}</button></li>)}</ul>}
+      <PhotoSection owner="animal" id={id} />
     </>
   )
 }
@@ -380,7 +424,8 @@ export function Settings({ open }: P) {
     try { await fn(); toast(t(ok)) } catch { toast(t(failed), true) } finally { setBusy(false) }
   }
   async function backup() {
-    const data = JSON.stringify({ app: 'agritracker', version: 1, saved_on: today(), ...(await s.latest()) }, null, 2)
+    const { photos: _, ...records } = await s.latest()
+    const data = JSON.stringify({ app: 'agritracker', version: 1, saved_on: today(), ...records }, null, 2)
     const url = URL.createObjectURL(new Blob([data], { type: 'application/json' }))
     const a = document.createElement('a')
     a.href = url

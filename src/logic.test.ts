@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
-import { addInterval, careDue, completeTask, daysBetween, harvestTotals, profitByCrop, shiftPeriod, stockLeft, totals } from './logic'
-import type { AnimalLog, Harvest, Money, SupplyMove, Task } from './types'
+import { addInterval, careDue, completeTask, daysBetween, harvestTotals, profitByCrop, shiftPeriod, stockLeft, toCollect, totals, unpaid, wagesOwed } from './logic'
+import type { AnimalLog, Harvest, Money, SupplyMove, Task, Work } from './types'
 
 const money = (m: Partial<Money>) => ({ id: 'x', kind: 'expense', amount: 1, on_date: '2026-01-01', category: 'other', crop_id: null, ...m }) as Money
 const task = (t: Partial<Task>) => ({ id: 't', title: 'x', due_on: '2026-01-01', repeat_n: null, repeat_unit: null, done_on: null, ...t }) as Task
@@ -43,4 +43,14 @@ test('nut and mace are never added together', () => {
 test('a newer dose replaces the old due date, other vaccines stay due', () => {
   const l = (title: string, on_date: string, next_due: string | null) => ({ animal_id: 'c', kind: 'vaccine', title, on_date, next_due }) as AnimalLog
   expect(careDue([l('FMD', '2026-01-01', '2026-07-01'), l('fmd ', '2026-07-02', '2027-01-02'), l('BQ', '2026-02-01', '2026-08-01')]).map((x) => x.next_due)).toEqual(['2026-08-01', '2027-01-02'])
+})
+test('wages owed: half days, changed rates, payments and advances, one worker at a time', () => {
+  const work = [{ worker_id: 'a', days: 0.5, wage: 700 }, { worker_id: 'a', days: 1, wage: 750 }, { worker_id: 'b', days: 1, wage: 600 }] as Work[]
+  expect(wagesOwed({ work, money: [money({ worker_id: 'a', amount: 600 })] }, 'a')).toBe(500)
+  expect(wagesOwed({ work, money: [money({ worker_id: 'b', amount: 1000 })] }, 'b')).toBe(-400)
+})
+test('unpaid sales: part payments, paid ones left out, earliest date first', () => {
+  const sale = (id: string, received: number | null, pay_due: string | null = null) => money({ id, kind: 'income', amount: 100.5, received, pay_due })
+  expect([unpaid(sale('a', 40)), unpaid(sale('a', null)), unpaid(sale('a', 0)), unpaid(money({ received: 0 }))]).toEqual([60.5, 0, 100.5, 0])
+  expect(toCollect([sale('none', 0), sale('paid', null), sale('late', 0, '2026-05-01'), sale('soon', 1, '2026-02-01')]).map((m) => m.id)).toEqual(['soon', 'late', 'none'])
 })

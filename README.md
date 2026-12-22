@@ -2,7 +2,7 @@
 
 Live at https://aravi57.github.io/agritracker/.
 
-Farm records in English and Tamil: plots and crops, money, tasks, animals and supplies.
+Farm records in English and Tamil: plots and crops, money, labour, tasks, animals, supplies, photos and weather.
 A mobile-only website (React, TypeScript, Vite, Tailwind) on Supabase Postgres.
 
 ## Run
@@ -29,6 +29,9 @@ npm run farm -- reset  "Farm name"   # new key; then update .env and .github/wor
 
 `supabase/migrations/001_agritracker.sql`, applied with `node scripts/migrate.mjs <file>`.
 Every table starts with `at_` because the Supabase project is shared.
+
+Photos are JPEGs in `at_photos` (at most 400 per farm, about 300 KB each) and are not part of the backup file.
+Weather comes from [Open-Meteo](https://open-meteo.com/) (free for non-commercial use); the place is kept only in the browser.
 
 ## Test
 

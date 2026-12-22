@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { CalendarCheck, Ellipsis, IndianRupee, Sprout, SunMedium } from 'lucide-react'
 import type { Key } from './i18n'
 import { SheetHost, type SheetSpec } from './forms'
-import { AnimalDetail, Animals, Fields, MoneyScreen, More, PlotDetail, Settings, Supplies, SupplyDetail, Tasks, Today } from './screens'
+import { Labour, WorkerDetail } from './labour'
+import { AnimalDetail, Animals, Collect, Fields, MoneyScreen, More, PlotDetail, Settings, Supplies, SupplyDetail, Tasks, Today } from './screens'
 import { useStore } from './store'
 
 const TABS: [string, Key, typeof Sprout][] = [['today', 'today', SunMedium], ['fields', 'fields', Sprout], ['money', 'money', IndianRupee], ['tasks', 'tasks', CalendarCheck], ['more', 'more', Ellipsis]]
@@ -28,8 +29,9 @@ export function App() {
   const screen = {
     fields: id ? <PlotDetail {...p} id={id} /> : <Fields {...p} />, money: <MoneyScreen {...p} />, tasks: <Tasks {...p} />, more: <More />,
     animals: id ? <AnimalDetail {...p} id={id} /> : <Animals {...p} />, supplies: id ? <SupplyDetail {...p} id={id} /> : <Supplies {...p} />, settings: <Settings {...p} />,
+    labour: id ? <WorkerDetail {...p} id={id} /> : <Labour {...p} />, collect: <Collect {...p} />,
   }[page] ?? <Today {...p} />
-  const tab = ['animals', 'supplies', 'settings', 'more'].includes(page) ? 'more' : ['fields', 'money', 'tasks'].includes(page) ? page : 'today'
+  const tab = ['animals', 'supplies', 'settings', 'labour', 'more'].includes(page) ? 'more' : page === 'collect' ? 'money' : ['fields', 'money', 'tasks'].includes(page) ? page : 'today'
 
   return (
     <div className="shell">
